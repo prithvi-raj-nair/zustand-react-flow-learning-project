@@ -110,6 +110,7 @@ function PhaseOneNode({ data, id }) {
         background: '#2a2a2a',
         color: 'white',
         boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+        transition: 'transform 0.3s ease-out',
       }}
     >
       {/* Connection handles for edges (top = target, bottom = source) */}
@@ -152,6 +153,7 @@ export default function CanvasPage() {
   // Get tree and actions from Zustand store
   const tree = useTreeStore((state) => state.tree)
   const updateNodePosition = useTreeStore((state) => state.updateNodePosition)
+  const resetLayoutAction = useTreeStore((state) => state.resetLayoutAction)
 
   // Derive nodes and edges from tree structure
   const nodesFromTree = useMemo(() => treeToNodes(tree), [tree])
@@ -198,30 +200,53 @@ export default function CanvasPage() {
   )
 
   return (
-    <div
-      style={{
-        width: '100%',
-        height: 'calc(100vh - 100px)',
-        minHeight: 480,
-        borderRadius: 8,
-        overflow: 'hidden',
-        border: '1px solid #333',
-      }}
-    >
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={handleNodesChange}
-        onEdgesChange={onEdgesChange}
-        fitView
-        style={{ width: '100%', height: '100%' }}
+    <div style={{ position: 'relative', width: '100%' }}>
+      {/* Reset Layout Button */}
+      <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 10 }}>
+        <button
+          onClick={resetLayoutAction}
+          style={{
+            padding: '8px 16px',
+            background: '#4a4a4a',
+            color: 'white',
+            border: '1px solid #666',
+            borderRadius: 4,
+            cursor: 'pointer',
+            fontSize: 14,
+            fontWeight: 500,
+          }}
+          onMouseOver={(e) => e.target.style.background = '#5a5a5a'}
+          onMouseOut={(e) => e.target.style.background = '#4a4a4a'}
+        >
+          Reset Layout
+        </button>
+      </div>
+
+      <div
+        style={{
+          width: '100%',
+          height: 'calc(100vh - 100px)',
+          minHeight: 480,
+          borderRadius: 8,
+          overflow: 'hidden',
+          border: '1px solid #333',
+        }}
       >
-        {/* Quality-of-life helpers for orientation and basic interactions */}
-        <MiniMap pannable zoomable />
-        <Controls />
-        <Background variant="dots" gap={16} size={1} />
-      </ReactFlow>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={handleNodesChange}
+          onEdgesChange={onEdgesChange}
+          fitView
+          style={{ width: '100%', height: '100%' }}
+        >
+          {/* Quality-of-life helpers for orientation and basic interactions */}
+          <MiniMap pannable zoomable />
+          <Controls />
+          <Background variant="dots" gap={16} size={1} />
+        </ReactFlow>
+      </div>
     </div>
   )
 }

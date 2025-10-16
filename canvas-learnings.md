@@ -530,3 +530,224 @@ const handleDelete = () => {
 4. **Bidirectional sync handles edges**: No special edge cleanup needed—conversion functions automatically skip deleted nodes
 5. **Confirmation dialogs improve UX**: `window.confirm()` prevents accidental data loss
 
+---
+
+## Phase 5 – Auto-Layout Implementation
+
+### Goal
+Implement automatic node positioning that prevents overlaps, maintains hierarchical structure, and adapts to subtree complexity. Layout triggers on add/delete/drag operations.
+
+### Requirements
+- Automatically arrange nodes to avoid overlaps
+- Trigger layout on: adding children, deleting nodes, and dragging nodes
+- Maintain hierarchical structure with proper spacing
+- Recenter parents above their children
+- Provide manual Reset Layout button
+- Smooth CSS transitions for position changes
+
+### Architecture Overview
+
+The auto-layout system consists of several interconnected algorithms:
+
+1. **Subtree bounds calculation** - Recursively calculates bounding boxes for collision detection
+2. **Collision detection** - Identifies overlapping nodes with configurable padding
+3. **Overlap resolution** - Iteratively resolves overlaps by moving nodes, with fallback to full reset
+4. **Parent recentering** - Centers parents horizontally above their children (bottom-up)
+5. **Full reset layout** - Complete tree reorganization using hierarchical layering
+6. **Ancestor-descendant awareness** - Skips overlap checks for nodes in parent-child relationships
+
+### Key Design Decisions
+
+#### 1. Ancestor-Descendant Exclusion
+**Challenge**: Parent and child nodes naturally occupy nearby vertical space, causing false overlap detection.
+
+**Solution**: Implemented `isAncestorOrDescendant()` helper that checks if two nodes have any ancestor-descendant relationship, not just direct parent-child. This prevents false positives when:
+- A grandchild is positioned below its parent
+- Deeply nested subtrees extend vertically
+- Nodes are part of the same lineage
+
+**Why it matters**: Without this, adding a grandchild would trigger infinite overlap resolution as the algorithm tries to "fix" a natural vertical arrangement.
+
+#### 2. Iteration Limiting with Reset Fallback
+**Challenge**: Complex overlap scenarios can create cascading adjustments that never converge.
+
+**Solution**: `resolveAllOverlaps()` limits iterations to 10, then triggers `resetLayout()` for a fresh start.
+
+**Configuration**:
+```javascript
+const LAYOUT_CONFIG = {
+  nodeWidth: 220,
+  nodeHeight: 120,
+  minVerticalGap: 200,      // Increased for better visual spacing
+  maxVerticalGap: 250,      // Increased for better visual spacing
+  horizontalPadding: 80,    // Increased for clearer separation
+  baseHorizontalSpacing: 300, // Increased for more breathing room
+  maxLayoutIterations: 10
+}
+```
+
+**Spacing rationale**: After initial implementation, spacing was increased by 50px across all dimensions to improve visual clarity and create a more spacious, readable tree structure.
+
+#### 3. Subtree-Aware Positioning
+**Key insight**: Spacing between siblings must account for subtree sizes, not just node count.
+
+**Implementation**: `calculateSubtreeBounds()` recursively measures width/height of entire subtrees, which `resetLayout()` uses to determine proper horizontal spacing.
+
+#### 4. Bottom-Up Parent Recentering
+**Challenge**: When children move or are added/removed, parents should stay centered above them.
+
+**Solution**: `recenterParentsBottomUp()` processes nodes from deepest level to root, ensuring:
+- Children are positioned first
+- Parents center above their final child positions
+- Grandparents center above repositioned children
+- Natural hierarchical balance
+
+**Algorithm**:
+```javascript
+1. Build depth map of all nodes
+2. Identify affected parents (parents of changed nodes + ancestors)
+3. Sort parents by depth (deepest first)
+4. For each parent:
+   - Calculate horizontal range of children
+   - Position parent at center: (minChildX + maxChildX) / 2
+```
+
+### Implementation Details
+
+#### Helper Functions
+
+**`calculateSubtreeBounds(nodeId, tree)`**
+- Recursively traverses all descendants
+- Returns `{ width, height, minX, maxX, minY, maxY }`
+- Used for collision detection and spacing calculations
+
+**`checkNodesOverlap(bounds1, bounds2, padding)`**
+- Compares bounding boxes with configurable padding (default 80px)
+- Returns boolean indicating collision
+
+**`isAncestorOrDescendant(node1Id, node2Id, tree)`**
+- Walks up parent chain from both nodes
+- Returns true if either is ancestor of the other
+- Critical for avoiding false overlap detections
+
+**`findAvailablePositionForChild(parentId, tree)`**
+- Searches for space to place new child
+- Right-first placement (extends rightward from existing children)
+- Returns `{x, y}` or null if no immediate space
+
+**`moveSubtree(nodeId, deltaX, deltaY, tree)`**
+- Moves node and all descendants together
+- Preserves relative positions within subtree
+- Returns updated tree and list of moved node IDs
+
+**`resolveAllOverlaps(tree, maxIterations)`**
+- Iteratively detects and resolves overlaps
+- Moves rightmost node of each overlapping pair
+- Skips ancestor-descendant pairs
+- Falls back to `resetLayout()` after 10 iterations
+
+**`recenterParentsBottomUp(affectedNodeIds, tree)`**
+- Recenters parents above their children
+- Works from deepest nodes to root
+- Ensures hierarchical visual balance
+
+**`resetLayout(tree)`**
+- Complete tree layout from scratch
+- Uses BFS to organize nodes by depth layers
+- Positions root at origin
+- Distributes children with subtree-aware spacing
+- Applies bottom-up parent recentering
+
+### Integration Points
+
+#### Updated `addChild` Action
+```javascript
+1. Find available position using findAvailablePositionForChild
+2. If null, use default position calculation
+3. Add child to tree
+4. Resolve any overlaps created by new node
+5. Recenter parent and ancestors
+```
+
+#### Updated `deleteNode` Action
+```javascript
+1. Delete node and descendants (existing BFS logic)
+2. If parent exists, recenter parent and ancestors bottom-up
+```
+
+#### Updated `updateNodePosition` (Drag Handler)
+```javascript
+1. Update node position in tree
+2. Check for overlaps with dragged node
+3. Skip ancestor-descendant relationships
+4. If overlap detected, resolve it
+5. Recenter affected parents
+```
+
+### UI Enhancements
+
+#### Smooth Transitions
+Added CSS transition to node wrapper in `PhaseOneNode`:
+```javascript
+transition: 'transform 0.3s ease-out'
+```
+
+**Result**: Node position changes animate smoothly rather than jumping instantly.
+
+#### Reset Layout Button
+Added button to `CanvasPage` that calls `resetLayoutAction`:
+```javascript
+<button onClick={resetLayoutAction}>Reset Layout</button>
+```
+
+**Purpose**: Provides manual escape hatch if auto-layout creates undesired arrangement.
+
+### Bug Fixes
+
+#### Issue: False Overlap Detection
+**Problem**: When adding a grandchild, the algorithm detected overlap between the grandchild's subtree and its uncle (parent's sibling), triggering max iterations and forcing reset layout.
+
+**Root Cause**: Overlap detection only skipped direct parent-child pairs, not general ancestor-descendant relationships.
+
+**Solution**: Implemented `isAncestorOrDescendant()` helper that walks the entire parent chain to detect any ancestor-descendant relationship, not just immediate parent-child.
+
+**Before**:
+```javascript
+// Only checked direct parent-child
+if (node1.parentId === id2 || node2.parentId === id1) continue
+```
+
+**After**:
+```javascript
+// Checks entire ancestor chain
+if (isAncestorOrDescendant(id1, id2, currentTree)) continue
+```
+
+### Testing Results
+
+Verified functionality:
+- ✅ Adding child to parent positions correctly without overlap
+- ✅ Adding multiple children creates proper horizontal spacing
+- ✅ Creating deep trees (3+ levels) works without triggering max iterations
+- ✅ Deleting nodes triggers parent recentering
+- ✅ Reset Layout button reorganizes tree cleanly
+- ✅ Parent nodes center above their children automatically
+- ✅ Smooth CSS transitions animate position changes
+- ✅ Ancestor-descendant relationships excluded from overlap detection
+
+### Key Learnings
+
+1. **Hierarchical relationships require special overlap handling**: Parent-child and ancestor-descendant pairs naturally occupy nearby space and should be excluded from overlap detection
+
+2. **Iteration limiting prevents infinite loops**: Complex scenarios can create cascading overlaps; limiting iterations with a fallback ensures the system always reaches a stable state
+
+3. **Bottom-up processing matters**: Recentering parents from deepest to root ensures children are positioned before their parents attempt to center
+
+4. **Subtree-aware spacing prevents overlaps**: Horizontal spacing must account for entire subtree widths, not just individual node positions
+
+5. **Manual reset provides escape hatch**: Even with auto-layout, users may want to trigger a clean reorganization manually
+
+6. **CSS transitions improve UX**: Animating position changes makes auto-layout feel polished rather than jarring
+
+7. **Walking ancestor chains is essential**: Simple parent-child checks are insufficient; must traverse entire lineage to avoid false positives
+

@@ -1,6 +1,72 @@
 <!-- 7129481a-a523-4c98-ba1c-4f48a05f76e0 98e69617-486a-4118-9860-4de41a91fa7a -->
 # Phase 5: Auto-Layout Implementation
 
+## Brainstorming Discussion Summary
+
+### Initial Challenge
+Phase 5 requirements called for auto-arranging nodes to avoid overlaps, but the interaction was complex and difficult to visualize clearly. The requirements specified:
+- Default: Try to place new nodes in available space below parent within certain constraints (vertical padding range, max horizontal distance)
+- If no space available: Move nearby nodes recursively to create space
+- Rearranging should happen on a need basis only
+
+### Key Design Questions & Decisions
+
+**1. When should auto-layout trigger?**
+- Decision: All three scenarios
+  - When adding a new child node
+  - When deleting nodes (to compact and recenter)
+  - When user manually drags nodes (to prevent overlaps)
+- Reasoning: Comprehensive approach ensures overlaps never occur regardless of user action
+
+**2. How should we search for available space for new nodes?**
+- Decision: Right-first placement (all existing children on the left)
+- Reasoning: Natural left-to-right reading order; existing children maintain their positions while new children extend rightward
+
+**3. When a node needs to be moved to make space:**
+- Decision: Hybrid approach
+  - Move the blocking node and its entire subtree together (preserves user's manual adjustments to subtree structure)
+  - After moving, check if anything in the moved subtree now overlaps with other nodes
+  - Recursively correct any new overlaps created by the move
+- Reasoning: Balances preservation of user intent (subtree relationships) with overlap prevention
+
+**4. What should happen to manually positioned nodes?**
+- Decision: Auto-move any node if needed to prevent overlaps
+- Reasoning: Overlap prevention is the primary goal, but the algorithm tries to preserve subtree structures wherever possible
+
+**5. Progressive drift problem:**
+- Challenge: As trees grow, children spread horizontally, causing parents to drift away from their original positions
+- Solution: Parent recentering algorithm
+  - After any layout operation, calculate horizontal center of all children
+  - Reposition parent to be centered above that range
+  - Apply bottom-up (children first, then parents) so grandparents center above repositioned children
+  - Creates natural hierarchical centering effect that prevents drift
+
+**6. Dynamic horizontal search range:**
+- Challenge: Fixed search range doesn't account for varying family sizes
+- Solution: Scale search range with subtree complexity
+  - Base range: ±250px for small families
+  - Expand based on number of children and their subtree sizes
+  - Larger families get wider search areas naturally
+  
+**7. Subtree-aware spacing:**
+- Key insight from user: Spacing should depend not just on sibling count, but on subtree size
+- If a child has a large subtree, its sibling needs more horizontal distance to avoid overlap
+- Solution: Calculate subtree bounds (width/height) for each node before positioning
+- Use these bounds to determine proper spacing between siblings
+
+**8. Animation/transitions:**
+- Decision: Smooth CSS transitions (0.3s ease-out)
+- Reasoning: Without animation, sudden position changes would be disorienting
+
+**9. Infinite loop prevention:**
+- Decision: Max iteration limit (10 passes), then trigger full reset layout
+- Reasoning: If overlap resolution creates cascading overlaps beyond threshold, better to start fresh with clean hierarchical layout
+- Bonus: Reset layout function can also be exposed as manual "Reset Layout" button for users
+
+**10. Layout performance:**
+- Decision: Run full layout on all operations (no viewport optimization)
+- Reasoning: Start with simple, correct implementation; optimize later if needed for large trees
+
 ## Overview
 
 Implement automatic node positioning that prevents overlaps, maintains hierarchical structure, and adapts to subtree complexity. Layout triggers on add/delete/drag operations.
